@@ -2,7 +2,7 @@ name: KOReader
 options:
   bundleIdPrefix: rocks.koreader
   deploymentTarget:
-    iOS: "14.0"
+    iOS: "12.0"
   createIntermediateGroups: true
   developmentLanguage: en
   # The project lives at the repo root so paths in `sources`/`scripts`
@@ -18,7 +18,7 @@ settings:
     ONLY_ACTIVE_ARCH: YES
     ARCHS: arm64
     VALID_ARCHS: arm64
-    IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "12.0"
     # Personal team / free-cert signing: leave team blank so each user
     # can fill it in via the Xcode UI. Manual style avoids the
     # capabilities-spam Xcode does under Automatic.
@@ -46,11 +46,11 @@ targets:
         # produced by `make TARGET=ios base`. The pre-build script makes
         # sure that's up-to-date before we start compiling.
         HEADER_SEARCH_PATHS:
-          - $(SRCROOT)/base/build/arm64-apple-ios14.0/staging/include
-          - $(SRCROOT)/base/build/arm64-apple-ios14.0/staging/include/luajit-2.1
+          - $(SRCROOT)/base/build/arm64-apple-ios12.0/staging/include
+          - $(SRCROOT)/base/build/arm64-apple-ios12.0/staging/include/luajit-2.1
         LIBRARY_SEARCH_PATHS:
-          - $(SRCROOT)/base/build/arm64-apple-ios14.0/libs
-          - $(SRCROOT)/base/build/arm64-apple-ios14.0/staging/lib
+          - $(SRCROOT)/base/build/arm64-apple-ios12.0/libs
+          - $(SRCROOT)/base/build/arm64-apple-ios12.0/staging/lib
         OTHER_LDFLAGS:
           - -lluajit
           - -lSDL3
@@ -67,6 +67,9 @@ targets:
       - sdk: UIKit.framework
       - sdk: CoreFoundation.framework
       - sdk: UniformTypeIdentifiers.framework
+        # iOS 12: framework chỉ có từ iOS 14 — weak-link để dyld không
+        # fail lúc launch; các chỗ dùng UTType đều đã @available guard.
+        optional: true
     preBuildScripts:
       - name: Build base/ libs and staging tree
         script: |
@@ -78,7 +81,9 @@ targets:
           # `all` (not `base`) so the koreader-ios-…/koreader staging
           # tree gets assembled too — the post-build script rsyncs from
           # there into the .app.
-          make TARGET=ios all
+          # IOS_DEPLOYMENT_TARGET phải khớp IPHONEOS_DEPLOYMENT_TARGET
+        # ở trên (đã hạ từ 14.0 xuống 12.0 cho iPad Air 1 / iOS 12.5.7).
+        make TARGET=ios all IOS_DEPLOYMENT_TARGET=12.0
         basedOnDependencyAnalysis: false
     postBuildScripts:
       - name: Embed assets and dylibs

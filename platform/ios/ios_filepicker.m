@@ -100,19 +100,23 @@ static KOIOSPickerDelegate *g_delegate = nil;
 
 static UIViewController *ko_ios_top_view_controller(void) {
     UIWindow *win = nil;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-        if (scene.activationState != UISceneActivationStateForegroundActive
-            && scene.activationState != UISceneActivationStateForegroundInactive) {
-            continue;
+    /* connectedScenes/UIScene là API iOS 13+ — guard để iOS 12 không
+     * nhận "unrecognized selector"; fallback keyWindow ở dưới. */
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            if (scene.activationState != UISceneActivationStateForegroundActive
+                && scene.activationState != UISceneActivationStateForegroundInactive) {
+                continue;
+            }
+            for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                if (w.isKeyWindow) { win = w; break; }
+            }
+            if (!win && ((UIWindowScene *)scene).windows.count > 0) {
+                win = ((UIWindowScene *)scene).windows.firstObject;
+            }
+            if (win) break;
         }
-        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-            if (w.isKeyWindow) { win = w; break; }
-        }
-        if (!win && ((UIWindowScene *)scene).windows.count > 0) {
-            win = ((UIWindowScene *)scene).windows.firstObject;
-        }
-        if (win) break;
     }
     if (!win) {
         /* Fallback for pre-scene apps (we shouldn't hit this on iOS
@@ -149,9 +153,11 @@ bool ko_ios_pick_folder_start(void) {
             picker = [[UIDocumentPickerViewController alloc]
                 initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];
         } else {
-            g_picked_error = @"requires iOS 14";
-            g_pick_state = KO_PICK_DONE_ERROR;
-            return;
+            /* iOS 12/13: legacy picker — deprecated từ iOS 14 nhưng còn
+             * chạy; public.folder = chọn thư mục trước iOS 14. */
+            picker = [[UIDocumentPickerViewController alloc]
+                initWithDocumentTypes:@[@"public.folder"]
+                                inMode:UIDocumentPickerModeOpen];
         }
         picker.delegate = g_delegate;
         picker.allowsMultipleSelection = NO;
@@ -212,15 +218,24 @@ void ko_ios_get_safe_area_pixels(int *out_top, int *out_right,
 
     __block UIWindow *win = nil;
     void (^lookup)(void) = ^{
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                if (w.isKeyWindow) { win = w; break; }
+        /* connectedScenes = iOS 13+; iOS 12 dùng keyWindow (deprecated
+         * từ iOS 13 nên cần pragma im warning ở nhánh này). */
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+                for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                    if (w.isKeyWindow) { win = w; break; }
+                }
+                if (!win && ((UIWindowScene *)scene).windows.count > 0) {
+                    win = ((UIWindowScene *)scene).windows.firstObject;
+                }
+                if (win) break;
             }
-            if (!win && ((UIWindowScene *)scene).windows.count > 0) {
-                win = ((UIWindowScene *)scene).windows.firstObject;
-            }
-            if (win) break;
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            win = UIApplication.sharedApplication.keyWindow;
+#pragma clang diagnostic pop
         }
     };
     if ([NSThread isMainThread]) {
