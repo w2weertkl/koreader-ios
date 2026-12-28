@@ -1,0 +1,101 @@
+# POC koreader-ios12 — build KOReader nhắm iOS 12.0 (iPad Air 1 / iOS 12.5.7)
+# Chạy TAY (workflow_dispatch) từ máy Ubuntu qua GitHub Actions macOS runner.
+# Bằng chứng cần lấy khi chạy thật: (1) build PASS với target 12.0,
+# (2) `minos` trong binary = 12.0, (3) log có/không lỗi unavailable của clang,
+# (4) IPA ad-hoc sign.
+# Tham khảo workflow đã chạy được của fennis901/koreader-ios-build (đã đối chiếu):
+# - tạo platform/ios/Info.plist từ Info.plist.in bằng sed @VERSION@
+# - ad-hoc sign mọi Mach-O trước khi đóng IPA (nếu không dyld giết app lúc launch)
+# - ENABLE_DEBUG_DYLIB=NO cho Release
+# Điểm chưa xác minh (docs/audit-ios12-target.md mục C): Xcode 15.4 còn cho
+# deployment target 12.0 không; min-iOS thật của SDL3 (fetch lúc build).
+name: build-ios12
+
+on:
+  workflow_dispatch: # chỉ bấm tay, không bật push (tiết kiệm phút Actions)
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - name: Checkout + submodules (recursive)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Chọn Xcode 15.4 + liệt kê Xcode có sẵn
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer || true
+          xcodebuild -version
+
+      - name: Brew deps (theo doc/Building_iOS.md)
+        run: |
+          brew install autoconf automake bash binutils cmake coreutils findutils \
+            gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
+            util-linux xcodegen
+
+      - name: PATH GNU tools (tránh BSD make/find/getopt của macOS)
+        run: |
+          echo "$(brew --prefix)/opt/findutils/libexec/gnubin:$(brew --prefix)/opt/gnu-getopt/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/opt/util-linux/bin:$PATH" >> "$GITHUB_PATH"
+
+      - name: Preflight check-prereqs
+        run: ./platform/ios/check-prereqs.sh
+
+      - name: Tạo Info.plist từ Info.plist.in
+        run: |
+          sed 's/@VERSION@/0.0.0/g' platform/ios/Info.plist.in > platform/ios/Info.plist
+          plutil -lint platform/ios/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' platform/ios/Info.plist
+
+      - name: Build target iOS 12.0 (không ký — smoke cấu trúc)
+        run: |
+          make TARGET=ios xcodeproj IOS_DEPLOYMENT_TARGET=12.0
+          set -o pipefail
+          xcodebuild -project KOReader.xcodeproj -scheme KOReader \
+            -configuration Release -destination 'generic/platform=iOS' \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ENABLE_DEBUG_DYLIB=NO \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Bằng chứng minos=12.0 trong binary
+        if: success()
+        run: |
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -type d -name 'KOReader.app' -path '*Release-iphoneos*' | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          otool -l "$APP/KOReader" | grep -A5 LC_BUILD_VERSION | grep -E 'minos|sdk|platform' || true
+          /usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' "$APP/Info.plist"
+          echo "$APP" > koreader_app_path.txt
+
+      - name: Ad-hoc sign mọi Mach-O + đóng IPA
+        if: success()
+        run: |
+          APP=$(cat koreader_app_path.txt)
+          find "$APP" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'KOReader' \) -print0 \
+            | while IFS= read -r -d '' macho; do
+                codesign --force --sign - --timestamp=none "$macho" >/dev/null
+              done
+          codesign --force --sign - --timestamp=none "$APP" >/dev/null
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/KOReader.app
+          zip -qry KOReader-ios12.ipa Payload
+          ls -lh KOReader-ios12.ipa
+
+      - name: Upload IPA (ad-hoc)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KOReader-ios12-IPA
+          path: KOReader-ios12.ipa
+          if-no-files-found: error
+
+      - name: Upload build log (luôn luôn, kể cả FAIL)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KOReader-ios12-Build-Log
+          path: xcodebuild.log
+          if-no-files-found: ignore
