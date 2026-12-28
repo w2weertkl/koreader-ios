@@ -12,7 +12,15 @@
 name: build-ios12
 
 on:
-  workflow_dispatch: # chỉ bấm tay, không bật push (tiết kiệm phút Actions)
+  workflow_dispatch: # bấm tay bất cứ lúc nào
+  # Tự chạy lại vào giờ vắng (runner macOS arm64 hay quá tải giờ cao điểm —
+  # xem docs/troubleshooting-ios12-build.md TL-06). Giờ UTC, phút 17 tránh cao điểm.
+  # 09:17 / 15:17 / 21:17 / 03:17 giờ VN.
+  schedule:
+    - cron: '17 2 * * *'
+    - cron: '17 8 * * *'
+    - cron: '17 14 * * *'
+    - cron: '17 20 * * *'
 
 jobs:
   build:
