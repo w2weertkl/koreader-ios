@@ -30,6 +30,9 @@ jobs:
       - name: Checkout + submodules (recursive)
         uses: actions/checkout@v4
         with:
+          # Khóa cứng về nhánh ios12-poc: lịch hẹn giờ (schedule) chạy theo
+          # nhánh mặc định master nên không có ref thì sẽ build nhầm code cũ.
+          ref: ios12-poc
           submodules: recursive
 
       - name: Chọn Xcode 15.4 + liệt kê Xcode có sẵn
