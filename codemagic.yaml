@@ -1,0 +1,50 @@
+# Codemagic — build KOReader nhắm iOS 12.0 (bản nháp, CHƯA xác minh cú pháp)
+# Đặt ở gốc repo fork khi nối Codemagic: codemagic.yaml
+# Cần kiểm chứng lúc nối repo: cú pháp `xcode:` + tên instance_type hiện hành
+# (docs.codemagic.io). Các bước build giữ nguyên như .github/workflows/build-ios.yml
+# để hai đường GitHub/Codemagic cho kết quả tương đương.
+workflows:
+  ios12-build:
+    name: KOReader iOS 12 build (POC)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Brew deps
+        script: |
+          brew install autoconf automake bash binutils cmake coreutils findutils \
+            gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
+            util-linux xcodegen
+      - name: PATH GNU tools
+        script: |
+          export PATH="$(brew --prefix)/opt/findutils/libexec/gnubin:$(brew --prefix)/opt/gnu-getopt/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/opt/util-linux/bin:$PATH"
+          make --version; xcodebuild -version
+      - name: Preflight + Info.plist
+        script: |
+          ./platform/ios/check-prereqs.sh
+          sed 's/@VERSION@/0.0.0/g' platform/ios/Info.plist.in > platform/ios/Info.plist
+          plutil -lint platform/ios/Info.plist
+      - name: Build target iOS 12.0 (không ký)
+        script: |
+          set -e
+          make TARGET=ios xcodeproj IOS_DEPLOYMENT_TARGET=12.0
+          xcodebuild -project KOReader.xcodeproj -scheme KOReader \
+            -configuration Release -destination 'generic/platform=iOS' \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ENABLE_DEBUG_DYLIB=NO build
+      - name: Bằng chứng minos + ad-hoc sign + IPA
+        script: |
+          set -e
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -type d -name 'KOReader.app' -path '*Release-iphoneos*' | head -1)
+          echo "APP=$APP"
+          otool -l "$APP/KOReader" | grep -A5 LC_BUILD_VERSION | grep -E 'minos|sdk|platform' || true
+          find "$APP" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'KOReader' \) -print0 \
+            | while IFS= read -r -d '' macho; do codesign --force --sign - --timestamp=none "$macho" >/dev/null; done
+          codesign --force --sign - --timestamp=none "$APP" >/dev/null
+          rm -rf Payload && mkdir -p Payload && cp -R "$APP" Payload/KOReader.app
+          zip -qry KOReader-ios12.ipa Payload && ls -lh KOReader-ios12.ipa
+    publishing:
+      artifacts:
+        - KOReader-ios12.ipa
