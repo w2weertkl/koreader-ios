@@ -28,6 +28,10 @@ workflows:
       - name: Build target iOS 12.0 (không ký)
         script: |
           set -e
+          # Mỗi step của Codemagic là shell riêng -> PATH phải export TRONG
+          # chính step này (bài học lượt 1: BSD make 3.81 -> Makefile.defs dừng).
+          export PATH="$(brew --prefix)/opt/findutils/libexec/gnubin:$(brew --prefix)/opt/gnu-getopt/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/opt/util-linux/bin:$PATH"
+          make --version | head -1
           make TARGET=ios xcodeproj IOS_DEPLOYMENT_TARGET=12.0
           xcodebuild -project KOReader.xcodeproj -scheme KOReader \
             -configuration Release -destination 'generic/platform=iOS' \
