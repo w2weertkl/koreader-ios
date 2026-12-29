@@ -45,6 +45,5 @@ workflows:
           codesign --force --sign - --timestamp=none "$APP" >/dev/null
           rm -rf Payload && mkdir -p Payload && cp -R "$APP" Payload/KOReader.app
           zip -qry KOReader-ios12.ipa Payload && ls -lh KOReader-ios12.ipa
-    publishing:
-      artifacts:
-        - KOReader-ios12.ipa
+    artifacts:
+      - KOReader-ios12.ipa
