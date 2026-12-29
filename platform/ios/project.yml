@@ -54,6 +54,12 @@ targets:
         OTHER_LDFLAGS:
           - -lluajit
           - -lSDL3
+          # UniformTypeIdentifiers chỉ có từ iOS 14 — weak-link để dyld
+          # không fail lúc launch trên iOS 12 (mọi chỗ dùng UTType đều
+          # đã @available guard). Không dùng `sdk:`+`optional:` vì
+          # xcodegen hiện tại bỏ qua khóa `optional` (link mạnh trở lại).
+          - -weak_framework
+          - UniformTypeIdentifiers
         # rpath so dyld finds the dylibs we copy into app/libs at post-build.
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
@@ -66,10 +72,6 @@ targets:
       - sdk: Foundation.framework
       - sdk: UIKit.framework
       - sdk: CoreFoundation.framework
-      - sdk: UniformTypeIdentifiers.framework
-        # iOS 12: framework chỉ có từ iOS 14 — weak-link để dyld không
-        # fail lúc launch; các chỗ dùng UTType đều đã @available guard.
-        optional: true
     preBuildScripts:
       - name: Build base/ libs and staging tree
         script: |
@@ -89,6 +91,7 @@ targets:
       - name: Embed assets and dylibs
         script: |
           set -euo pipefail
+          export IOS_DEPLOYMENT_TARGET=12.0
           "${SRCROOT}/platform/ios/embed-bundle-payload.sh"
         basedOnDependencyAnalysis: false
         outputFiles:
